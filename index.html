@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PHONORA - Landscape Adventure</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --mario-sky: #5c94fc;
+            --mario-ground: #e45c10;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Segoe UI', sans-serif;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: var(--mario-sky);
+            overflow: hidden;
+        }
+
+        /* Landscape Orientation Guard */
+        #orientation-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #222;
+            color: white;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            text-align: center;
+            padding: 20px;
+        }
+
+        @media (orientation: portrait) {
+            #orientation-overlay {
+                display: flex;
+            }
+        }
+
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            padding: 20px;
+            background: rgba(92, 148, 252, 0.9);
+        }
+
+        .screen.active { display: flex; }
+
+        #screen-game {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 5;
+        }
+
+        #screen-game.active { display: block; }
+
+        canvas { width: 100%; height: 100%; display: block; }
+
+        .btn-mario {
+            background: #e45c10;
+            border: 4px solid #000;
+            box-shadow: 0 6px 0 #8a360a;
+            color: white;
+            padding: 10px 30px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .btn-mario:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #8a360a;
+        }
+
+        .speaking-box {
+            position: absolute;
+            top: 50%;
+            right: 5%;
+            transform: translateY(-50%);
+            width: 42%;
+            background: rgba(255, 255, 255, 0.95);
+            border: 4px solid #000;
+            border-radius: 15px;
+            padding: 20px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            z-index: 30;
+            box-shadow: 10px 10px 0 rgba(0,0,0,0.1);
+        }
+
+        .word.correct { color: #22c55e; font-weight: bold; }
+        .word.incorrect { color: #ef4444; text-decoration: underline wavy; }
+        .word.pending { color: #6b7280; }
+
+        .role-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            width: 90%;
+            max-width: 900px;
+        }
+
+        .role-card {
+            background: white;
+            border: 3px solid #000;
+            padding: 15px;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.1s, background 0.2s;
+            font-weight: bold;
+            position: relative;
+        }
+        .role-card:hover { background: #f0f0f0; transform: scale(1.05); }
+        .role-card.mastered { border-color: #fbbf24; background: #fffbeb; }
+
+        .mic-btn {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            background: #ef4444;
+            border: 4px solid #000;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .listening { background: #22c55e !important; animation: pulse 1s infinite; }
+        @keyframes pulse { 50% { opacity: 0.7; } }
+
+        .sound-toggle {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.5);
+            color: white;
+            padding: 8px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid white;
+        }
+
+        /* Streak & Badge Styles */
+        .streak-badge {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            background: #000;
+            color: #fbbf24;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            border: 2px solid #fbbf24;
+        }
+
+        .mastery-icon {
+            position: absolute;
+            top: -10px;
+            right: -10px;
+            font-size: 24px;
+            background: white;
+            border-radius: 50%;
+            padding: 2px;
+            border: 2px solid #fbbf24;
+        }
+    </style>
+</head>
+<body>
+
+<div id="orientation-overlay">
+    <div style="font-size: 50px;">🔄</div>
+    <h2>Please Rotate Your Device</h2>
+    <p>This game is best played in Landscape Mode</p>
+</div>
+
+<div id="game-container">
+    <button id="sound-toggle" class="sound-toggle" onclick="toggleAudio()">🔊</button>
+
+    <!-- UI Overlay -->
+    <div class="absolute top-4 left-4 right-4 flex justify-between pointer-events-none z-50">
+        <div id="ui-lives" class="text-white font-bold text-2xl drop-shadow-md">❤️❤️❤️❤️❤️❤️</div>
+        <div class="flex flex-col items-end gap-2">
+            <div class="flex gap-4 items-center">
+                <div id="streak-container" class="streak-badge pointer-events-auto">
+                    🔥 <span id="streak-count">0</span>
+                </div>
+                <div class="text-right text-white">
+                    <div class="font-bold text-2xl">⭐ <span id="star-count">0</span></div>
+                </div>
+            </div>
+            <div id="level-tag" class="text-xs bg-black/30 px-2 py-1 rounded text-white"></div>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="screen-start" class="screen active">
+        <h1 class="text-6xl font-black text-white italic mb-2 drop-shadow-lg">PHONORA</h1>
+        <p class="text-white mb-8">Ultimate Landscape Speaking Adventure</p>
+        <button class="btn-mario text-xl" onclick="startApp()">START GAME</button>
+    </div>
+
+    <!-- Role Selection -->
+    <div id="screen-role" class="screen">
+        <h2 class="text-2xl font-bold text-white mb-4">Choose Your Hero</h2>
+        <div class="role-grid" id="role-grid">
+            <!-- Roles injected via JS -->
+        </div>
+    </div>
+
+    <!-- Level Selection -->
+    <div id="screen-level" class="screen">
+        <h2 class="text-2xl font-bold text-white mb-6" id="selected-role-title">Difficulty</h2>
+        <div class="flex gap-4">
+            <button class="btn-mario" onclick="selectLevel('easy')">Easy</button>
+            <button class="btn-mario bg-yellow-500" onclick="selectLevel('medium')">Medium</button>
+            <button class="btn-mario bg-red-600" onclick="selectLevel('hard')">Hard</button>
+        </div>
+        <button class="mt-8 text-white underline" onclick="showScreen('screen-role')">Back to Roles</button>
+    </div>
+
+    <!-- Gameplay Area -->
+    <div id="screen-game">
+        <canvas id="game-canvas"></canvas>
+        <div id="speaking-box" class="speaking-box">
+            <p class="text-xs text-gray-400 mb-2">PRONOUNCE THIS:</p>
+            <div id="target-sentence" class="text-lg font-bold text-center mb-4 leading-tight"></div>
+            <div class="flex gap-4 items-center">
+                <button class="w-12 h-12 rounded-full bg-blue-500 border-2 border-black text-white" onclick="playGuideVoice(true)">🔊</button>
+                <button id="mic-btn" class="mic-btn" onclick="toggleRecognition()">🎤</button>
+            </div>
+            <p id="mic-status" class="text-xs mt-2 font-mono">Ready</p>
+        </div>
+    </div>
+
+    <!-- Result Screen -->
+    <div id="screen-result" class="screen bg-black/90">
+        <h2 id="result-title" class="text-4xl font-bold text-white mb-4">Victory!</h2>
+        <div id="result-castle" class="text-7xl mb-6">🏰</div>
+        <div id="result-message" class="text-white text-xl mb-6 text-center"></div>
+        <div class="flex gap-4">
+            <button id="btn-next-action" class="btn-mario" onclick="handleNextAction()">Next Level</button>
+            <button class="btn-mario bg-gray-600" onclick="location.reload()">Restart</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- STREAK & PERSISTENCE ---
+    const STORAGE_KEY = "phonora_data";
+    let userData = {
+        streak: 0,
+        lastPlayed: null,
+        masteredRoles: [], // Roles where 'hard' was completed
+    };
+
+    function loadUserData() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            userData = JSON.parse(saved);
+            checkStreak();
+        }
+        updateStreakUI();
+    }
+
+    function saveUserData() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(userData));
+    }
+
+    function checkStreak() {
+        if (!userData.lastPlayed) return;
+        const last = new Date(userData.lastPlayed);
+        const now = new Date();
+        const diffHours = Math.abs(now - last) / 36e5;
+
+        if (diffHours > 48) {
+            userData.streak = 0; // Streak lost if gone for 2 days
+        }
+    }
+
+    function incrementStreak() {
+        const last = userData.lastPlayed ? new Date(userData.lastPlayed) : null;
+        const now = new Date();
+        
+        // Only increment if it's a new calendar day
+        if (!last || last.toDateString() !== now.toDateString()) {
+            userData.streak++;
+        }
+        userData.lastPlayed = now.toISOString();
+        saveUserData();
+        updateStreakUI();
+    }
+
+    function updateStreakUI() {
+        document.getElementById('streak-count').innerText = userData.streak;
+    }
+
+    // --- AUDIO SYSTEM ---
+    let audioCtx = null;
+    let isAudioEnabled = false;
+    let musicOsc = null;
+
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function toggleAudio() {
+        isAudioEnabled = !isAudioEnabled;
+        const btn = document.getElementById('sound-toggle');
+        btn.innerText = isAudioEnabled ? '🔊' : '🔇';
+        if (isAudioEnabled) {
+            initAudio();
+            startMusic();
+        } else {
+            stopMusic();
+        }
+    }
+
+    function playSfx(type) {
+        if (!isAudioEnabled || !audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+        switch(type) {
+            case 'jump':
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(); osc.stop(now + 0.1);
+                break;
+            case 'success':
+                osc.type = 'triangle';
+                [523.25, 659.25, 783.99].forEach((f, i) => osc.frequency.setValueAtTime(f, now + i * 0.1));
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(); osc.stop(now + 0.4);
+                break;
+            case 'hit':
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(100, now);
+                osc.frequency.linearRampToValueAtTime(40, now + 0.2);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                osc.start(); osc.stop(now + 0.2);
+                break;
+        }
+    }
+
+    function startMusic() {
+        if (musicOsc) return;
+        const tempo = 0.15;
+        const melody = [261.63, 329.63, 392.00, 523.25, 0, 392.00, 523.25];
+        let noteIdx = 0;
+        function playNote() {
+            if (!isAudioEnabled) return;
+            const freq = melody[noteIdx % melody.length];
+            if (freq > 0) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.value = freq;
+                gain.gain.value = 0.02;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + tempo * 0.8);
+            }
+            noteIdx++;
+            musicOsc = setTimeout(playNote, tempo * 1000);
+        }
+        playNote();
+    }
+
+    function stopMusic() { clearTimeout(musicOsc); musicOsc = null; }
+
+    // --- GAME DATA ---
+    const GAME_DATA = {
+        pilot: { name: "Pilot", icon: "✈️", easy: [["Welcome aboard our flight today."], ["Please fasten your seatbelt now."], ["We are ready for takeoff."], ["The weather is clear and sunny."], ["We will land in one hour."], ["Thank you for flying with us."]], medium: [["Please fasten your seatbelt securely.", "Make sure your seat is upright.", "Keep your tray table closed."], ["We are ready for takeoff.", "Please remain seated at all times.", "Enjoy your flight with us."], ["The weather today is calm.", "There may be light clouds ahead.", "The flight will be smooth."], ["We are flying over the ocean.", "You may see islands below.", "Our destination is Kuala Lumpur."], ["We may experience some turbulence.", "Please stay seated for safety.", "Keep your seatbelt fastened."], ["We are preparing to land now.", "Please check your seatbelt again.", "Thank you for flying with us."]], hard: [["Good morning passengers this is your captain speaking please fasten your seatbelts and ensure your seats are upright thank you for your cooperation"], ["Ladies and gentlemen we are currently flying at thirty thousand feet please enjoy your flight and relax"], ["Attention passengers we are experiencing turbulence please remain seated and stay calm thank you"]] },
+        service: { name: "Support", icon: "☎️", easy: [["Hello, how can I help you?"], ["Please tell me your problem."], ["I will check it for you."], ["Thank you for your patience."], ["Your issue has been solved."], ["Have a nice day."]], medium: [["Hello welcome to our service center", "How may I assist you today", "I am here to help you"], ["Can you explain your problem", "Please provide more information", "I will check it for you"], ["We are sorry for the inconvenience", "We understand your concern", "We will fix this issue quickly"], ["Your issue has been identified", "We are working on a solution", "Please wait for a moment"], ["Your problem has been resolved", "Please check again", "Let us know if you need help"], ["Thank you for contacting us", "We appreciate your patience", "Have a wonderful day ahead"]], hard: [["Good day thank you for contacting customer service I understand your issue and will assist you shortly"], ["After checking your account I have identified the issue and will resolve it immediately"], ["Your issue has been resolved thank you for your patience and have a great day"]] },
+        anchor: { name: "Anchor", icon: "📰", easy: [["Good evening this is the news"], ["Today story is very important"], ["There is heavy rain today"], ["Many people are affected"], ["The situation is improving"], ["Stay safe and take care"]], medium: [["Good evening this is the news", "I am your news anchor today", "Here are the top stories"], ["There is heavy rain today", "Flooding has been reported", "People are advised to stay safe"], ["A new school has opened", "Many students are excited", "The event was successful"], ["Doctors advise people to stay healthy", "Drink enough water daily", "Exercise regularly"], ["The situation is improving", "Rescue teams are helping", "More updates will follow"], ["That is all for today", "Thank you for watching", "Stay safe and take care"]], hard: [["Good evening this is your live news report heavy rain has caused flooding in several areas"], ["In other news a new community school was opened today with many excited students"], ["That concludes today news update thank you for watching and stay safe"]] },
+        host: { name: "Host", icon: "🎤", easy: [["Hello everyone welcome to the show"], ["Today we have a special guest"], ["Let us start the program now"], ["This is very exciting"], ["Thank you for joining us"], ["See you next time"]], medium: [["Hello everyone welcome to our show", "I am your host today", "Let us begin the program"], ["Today we have a special guest", "They are very talented", "Let us welcome them"], ["Can you tell us about yourself", "That is very interesting", "Thank you for sharing"], ["Now we will play a fun game", "Everyone can join", "Let us have some fun"], ["Thank you for being here", "We enjoyed your time", "It was amazing"], ["That is all for today", "Thank you for watching", "See you again soon"]], hard: [["Hello everyone and welcome to our exciting show we have an amazing program for you"], ["Today we are joined by a special guest please share your experience with us"], ["It has been a wonderful time thank you for watching and see you next time"]] },
+        minister: { name: "Minister", icon: "🏛️", easy: [["Good morning everyone"], ["I am happy to be here today"], ["Education is very important"], ["We will improve our schools"], ["Thank you for your support"], ["Have a great day"]], medium: [["Good morning everyone", "I am honoured to be here today", "Thank you for attending"], ["Education is very important", "Students are our future", "We must support learning"], ["We will improve our schools", "New facilities will be built", "Teachers will be trained"], ["We must work together", "Strong communities build strong nations", "Your support matters"], ["Thank you for your cooperation", "We value your contribution", "Together we succeed"], ["Thank you for your time", "I appreciate your presence", "Have a wonderful day"]], hard: [["Good morning ladies and gentlemen it is an honour to be here education is important for our future"], ["Today I announce new initiatives to improve education including facilities and training"], ["Thank you for your support let us build a better future together"]] }
+    };
+
+    const MONSTERS = ["👾", "👹", "👻", "🤖"];
+
+    // --- STATE ---
+    let state = {
+        role: null, level: null, currentIndex: 0,
+        lives: 6, score: 0, isRunning: false,
+        isAtObstacle: false, currentMonster: null,
+        playerX: 100, groundY: 0, cameraX: 0,
+        distanceToNext: 400, gameFinished: false,
+        currentQuestText: "", wrongWords: []
+    };
+
+    const canvas = document.getElementById('game-canvas');
+    const ctx = canvas.getContext('2d');
+    let width, height;
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+        state.groundY = height - 60;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- SYSTEMS ---
+    function startApp() {
+        initAudio();
+        loadUserData();
+        renderRoles();
+        showScreen('screen-role');
+        playSfx('jump');
+    }
+
+    function renderRoles() {
+        const grid = document.getElementById('role-grid');
+        grid.innerHTML = "";
+        Object.keys(GAME_DATA).forEach(key => {
+            const role = GAME_DATA[key];
+            const isMastered = userData.masteredRoles.includes(key);
+            const card = document.createElement('div');
+            card.className = `role-card ${isMastered ? 'mastered' : ''}`;
+            card.onclick = () => selectRole(key);
+            card.innerHTML = `
+                <span class="text-3xl">${role.icon}</span>
+                <span>${role.name}</span>
+                ${isMastered ? '<div class="mastery-icon">👑</div>' : ''}
+            `;
+            grid.appendChild(card);
+        });
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'en-US';
+        recognition.onresult = (e) => processResult(e.results[0][0].transcript);
+        recognition.onend = () => setIsListening(false);
+    }
+
+    function toggleRecognition() {
+        if (!recognition) return;
+        initAudio();
+        setIsListening(true);
+        recognition.start();
+        document.getElementById('mic-status').innerText = "Listening...";
+    }
+
+    function setIsListening(val) {
+        const btn = document.getElementById('mic-btn');
+        if (val) btn.classList.add('listening');
+        else btn.classList.remove('listening');
+    }
+
+    function playGuideVoice(forceAll = false) {
+        if (!window.speechSynthesis) return;
+        window.speechSynthesis.cancel();
+        let text = forceAll || state.wrongWords.length === 0 ? state.currentQuestText : "Focus on: " + state.wrongWords.join(", ");
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = 'en-US';
+        utt.rate = 0.8;
+        window.speechSynthesis.speak(utt);
+    }
+
+    // --- LOGIC ---
+    function showScreen(id) {
+        document.querySelectorAll('.screen, #screen-game').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if (id === 'screen-role') renderRoles();
+    }
+
+    function selectRole(r) { 
+        state.role = r; 
+        document.getElementById('selected-role-title').innerText = `${GAME_DATA[r].name} Difficulty`;
+        playSfx('jump');
+        showScreen('screen-level'); 
+    }
+
+    function selectLevel(l) {
+        state.level = l;
+        state.isRunning = true;
+        state.currentIndex = 0;
+        state.lives = 6;
+        state.score = 0;
+        state.cameraX = 0;
+        state.playerX = 100;
+        state.gameFinished = false;
+        state.isAtObstacle = false;
+        document.getElementById('level-tag').innerText = `${GAME_DATA[state.role].name.toUpperCase()} | ${l.toUpperCase()}`;
+        updateUI();
+        showScreen('screen-game');
+        playSfx('success');
+        requestAnimationFrame(gameLoop);
+    }
+
+    function handleNextAction() {
+        if (state.lives <= 0) {
+            selectLevel(state.level);
+        } else if (state.level === 'easy') {
+            selectLevel('medium');
+        } else if (state.level === 'medium') {
+            selectLevel('hard');
+        } else {
+            showScreen('screen-role');
+        }
+    }
+
+    function updateUI() {
+        document.getElementById('ui-lives').innerText = "❤️".repeat(state.lives);
+        document.getElementById('star-count').innerText = state.score;
+    }
+
+    function loadQuest() {
+        const quests = GAME_DATA[state.role][state.level][state.currentIndex];
+        state.currentQuestText = quests.join(" ");
+        state.wrongWords = [];
+        const div = document.getElementById('target-sentence');
+        div.innerHTML = state.currentQuestText.split(" ").map(w => `<span class="word pending">${w}</span>`).join(" ");
+        document.getElementById('speaking-box').style.display = 'flex';
+        document.getElementById('mic-status').innerText = "Tap to speak";
+    }
+
+    function processResult(spoken) {
+        const words = document.querySelectorAll('.word');
+        const spokenArr = spoken.toLowerCase().replace(/[.,!?;]/g, "").split(/\s+/);
+        let correct = 0;
+        state.wrongWords = [];
+
+        words.forEach(span => {
+            const cleanTarget = span.innerText.toLowerCase().replace(/[.,!?;]/g, "");
+            if (spokenArr.includes(cleanTarget)) {
+                span.className = "word correct";
+                correct++;
+            } else {
+                span.className = "word incorrect";
+                state.wrongWords.push(span.innerText);
+            }
+        });
+
+        if (correct / words.length >= 0.7) {
+            playSfx('success');
+            state.score++;
+            state.currentIndex++;
+            state.isAtObstacle = false;
+            document.getElementById('speaking-box').style.display = 'none';
+            if (state.currentIndex >= GAME_DATA[state.role][state.level].length) {
+                state.gameFinished = true;
+            }
+            updateUI();
+        } else {
+            playSfx('hit');
+            state.lives--;
+            updateUI();
+            playGuideVoice(false);
+            if (state.lives <= 0) {
+                state.isRunning = false;
+                document.getElementById('result-title').innerText = "Game Over";
+                document.getElementById('result-castle').innerText = "👾";
+                document.getElementById('result-message').innerText = "Don't give up! Your streak is safe.";
+                document.getElementById('btn-next-action').innerText = "Try Level Again";
+                showScreen('screen-result');
+            }
+        }
+    }
+
+    // --- GAME LOOP ---
+    function gameLoop() {
+        if (!state.isRunning) return;
+        ctx.clearRect(0,0,width,height);
+        
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        for(let i=0; i<3; i++) {
+            let cx = (i * 400 - (state.cameraX * 0.2)) % (width + 200);
+            if (cx < -100) cx += width + 200;
+            ctx.beginPath();
+            ctx.arc(cx, 100, 30, 0, Math.PI*2);
+            ctx.arc(cx+20, 100, 25, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = '#e45c10';
+        ctx.fillRect(0, state.groundY, width, height);
+
+        ctx.font = "50px Arial";
+        ctx.fillText("🏃", state.playerX, state.groundY - 10);
+
+        if (!state.isAtObstacle && !state.gameFinished) {
+            state.cameraX += 4;
+            if (state.cameraX % state.distanceToNext < 4) {
+                state.isAtObstacle = true;
+                state.currentMonster = MONSTERS[Math.floor(Math.random() * MONSTERS.length)];
+                loadQuest();
+            }
+        }
+
+        if (state.isAtObstacle) {
+            ctx.fillText(state.currentMonster, state.playerX + 80, state.groundY - 10);
+        } else if (state.gameFinished) {
+            const castleX = width - 150;
+            ctx.fillText("🏰", castleX, state.groundY - 10);
+            
+            if (state.playerX < castleX - 20) {
+                state.playerX += 5;
+            } else {
+                state.isRunning = false;
+                
+                // Track Streak on level completion
+                incrementStreak();
+
+                document.getElementById('result-title').innerText = "Level Cleared!";
+                document.getElementById('result-castle').innerText = "🏰";
+                
+                let msg = `You completed ${state.level.toUpperCase()} mode!`;
+                
+                const btn = document.getElementById('btn-next-action');
+                if (state.level === 'hard') {
+                    // Role Mastered!
+                    if (!userData.masteredRoles.includes(state.role)) {
+                        userData.masteredRoles.push(state.role);
+                        saveUserData();
+                        msg = `ROLE MASTERED! You are a professional ${GAME_DATA[state.role].name}! 👑`;
+                    }
+                    btn.innerText = "Main Menu";
+                } else {
+                    btn.innerText = "Next Level";
+                }
+                
+                document.getElementById('result-message').innerText = msg;
+                playSfx('success');
+                setTimeout(() => showScreen('screen-result'), 500);
+            }
+        } else {
+            const relativeX = (state.distanceToNext) - (state.cameraX % state.distanceToNext);
+            ctx.fillText("👾", relativeX + state.playerX, state.groundY - 10);
+        }
+
+        if (state.isRunning) requestAnimationFrame(gameLoop);
+    }
+</script>
+</body>
+</html>
